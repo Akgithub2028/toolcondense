@@ -105,7 +105,18 @@ pip install toolcondense          # zero-dependency core (heuristic token counts
 pip install toolcondense[tokens]  # add tiktoken for exact token counts
 ```
 
-## Usage
+Extras: `toolcondense[langchain]`, `toolcondense[redis]`, `toolcondense[s3]`.
+
+## CLI
+
+```bash
+toolcondense demo                                   # 10-second self-contained savings tour
+cat big.json | toolcondense compress -q "refund status" --stats   # pipe in, compressed out
+toolcondense compress page.html -q "rate limits" -m 400
+toolcondense proxy --upstream https://api.openai.com/v1           # run the proxy
+```
+
+## Usage (library)
 
 ### 1. Decorate a tool
 

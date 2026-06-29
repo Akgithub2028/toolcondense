@@ -35,6 +35,9 @@ redis = ["redis>=4"]
 s3 = ["boto3>=1.26"]
 dev = ["pytest>=7", "tiktoken>=0.5"]
 
+[project.scripts]
+toolcondense = "toolcondense.cli:main"
+
 [project.urls]
 Homepage = "https://github.com/Akgithub2028/toolcondense"
 Repository = "https://github.com/Akgithub2028/toolcondense"
