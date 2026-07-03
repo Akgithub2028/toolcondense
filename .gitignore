@@ -28,3 +28,6 @@ Thumbs.db
 # toolcondense generated artifacts
 .cache/
 results/
+
+# private planning (personal strategy — not for the public repo)
+PLAN.md
