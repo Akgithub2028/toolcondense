@@ -1,0 +1,35 @@
+# Mock LLM upstream so the load test isolates the proxy (no spend, no provider
+# rate limits). Set UPSTREAM_DELAY_MS to model a real backend's latency.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: toolcondense-mock-upstream
+  namespace: toolcondense
+  labels: { app: toolcondense-mock-upstream }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: toolcondense-mock-upstream } }
+  template:
+    metadata:
+      labels: { app: toolcondense-mock-upstream }
+    spec:
+      containers:
+        - name: mock
+          image: toolcondense-proxy:0.2.1   # same image; different entrypoint
+          command: ["python", "mock_upstream.py"]
+          env:
+            - { name: PORT, value: "9000" }
+            - { name: UPSTREAM_DELAY_MS, value: "50" }
+          ports: [{ containerPort: 9000 }]
+          resources:
+            requests: { cpu: "100m", memory: "64Mi" }
+            limits: { cpu: "500m", memory: "128Mi" }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: toolcondense-mock-upstream
+  namespace: toolcondense
+spec:
+  selector: { app: toolcondense-mock-upstream }
+  ports: [{ port: 9000, targetPort: 9000 }]
