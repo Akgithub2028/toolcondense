@@ -44,3 +44,4 @@ benchmarks/taubench_raw*/
 # every tau-bench run/trace/pilot output dir is a private result; .md tables above stay tracked.
 benchmarks/taubench_*/
 benchmarks/*.log
+
