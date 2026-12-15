@@ -1,10 +1,8 @@
 # Get started
 
-ToolCondense requires Python 3.9 or later. The examples use a checkout so you can try the package before publishing it to an index.
+ToolCondense is published on [PyPI](https://pypi.org/project/toolcondense/) and requires Python 3.9 or later. The package includes both the Python library and the `toolcondense` command.
 
 ```bash
-git clone https://github.com/Akgithub2028/toolcondense.git
-cd toolcondense
 python -m venv .venv
 ```
 
@@ -12,7 +10,7 @@ python -m venv .venv
 
     ```bash
     source .venv/bin/activate
-    python -m pip install .
+    python -m pip install toolcondense
     toolcondense demo
     ```
 
@@ -20,7 +18,7 @@ python -m venv .venv
 
     ```powershell
     .venv\Scripts\Activate.ps1
-    python -m pip install .
+    python -m pip install toolcondense
     toolcondense demo
     ```
 
@@ -42,7 +40,7 @@ The extract contains the error line. Use `result.saved_tokens` to inspect the sa
 
 ## Optional extras
 
-Run `python -m pip install .` from the repository root. Add an extra with `python -m pip install '.[tokens]'`, replacing `tokens` with the feature you need.
+Add an extra with `python -m pip install "toolcondense[tokens]"`, replacing `tokens` with the feature you need.
 
 | Extra | Adds |
 | :-- | :-- |
@@ -51,5 +49,15 @@ Run `python -m pip install .` from the repository root. Add an extra with `pytho
 | `mcp` | The stdio server and gateway. |
 | `embeddings` | Local embedding models for semantic relevance scoring. |
 | `redis`, `s3` | Clients for the corresponding shared expansion store. |
+
+## Install from source
+
+To work on the project, clone the repository and install the local checkout in editable mode.
+
+```bash
+git clone https://github.com/Akgithub2028/toolcondense.git
+cd toolcondense
+python -m pip install -e .
+```
 
 Continue with the [Python library](usage.md), [CLI](cli.md), or [MCP](integrations/mcp.md) guide.

@@ -3,7 +3,7 @@
   "name": "io.github.Akgithub2028/toolcondense",
   "title": "toolcondense",
   "description": "Compress LLM agent tool outputs before they re-enter context; full output retrievable via a ref.",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "repository": {
     "url": "https://github.com/Akgithub2028/toolcondense",
     "source": "github"
@@ -13,7 +13,7 @@
       "registryType": "pypi",
       "registryBaseUrl": "https://pypi.org",
       "identifier": "toolcondense",
-      "version": "0.3.2",
+      "version": "0.3.3",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

@@ -11,7 +11,7 @@ The adapters wrap a tool’s output path while keeping its name and input schema
 Install the extra for the SDK you use, then wrap your existing tool.
 
 ```bash
-python -m pip install '.[langchain]'
+python -m pip install "toolcondense[langchain]"
 ```
 
 ```python

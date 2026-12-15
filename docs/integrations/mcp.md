@@ -1,9 +1,9 @@
 # MCP
 
-Install the MCP extra from the checkout.
+Install the MCP extra from PyPI.
 
 ```bash
-python -m pip install '.[mcp]'
+python -m pip install "toolcondense[mcp]"
 ```
 
 ## Standalone server

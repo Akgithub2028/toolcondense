@@ -8,7 +8,7 @@ hide:
   <div class="tc-hero-copy">
     <h1>ToolCondense</h1>
     <p class="tc-lede">Shorter tool outputs for LLM agents.</p>
-    <p>A Python library and CLI for compressing JSON, HTML, tables, logs, and text before a tool response enters the model’s context.</p>
+    <p>A Python library and CLI for compressing JSON, HTML, tables, logs, and text before a tool response enters the model’s context. Install it from <a href="https://pypi.org/project/toolcondense/">PyPI</a>.</p>
     <div class="tc-actions">
       <a href="./getting-started/" class="md-button md-button--primary">Get started</a>
       <a href="./usage/" class="md-button">Python guide</a>

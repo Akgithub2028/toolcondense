@@ -1,10 +1,10 @@
 # Publish the Python package
 
-A single PyPI distribution contains the `toolcondense` import package and the `toolcondense` CLI. The optional MCP server and integrations install from the same distribution through extras.
+[ToolCondense is published on PyPI](https://pypi.org/project/toolcondense/). A single distribution contains the `toolcondense` import package and CLI. The optional MCP server and integrations install from the same distribution through extras.
 
-## Choose a name and version
+## Prepare a release
 
-Confirm that you can publish under [the ToolCondense project name](https://pypi.org/project/toolcondense/). The checkout currently declares version `0.3.3` in `pyproject.toml` and exports it from `toolcondense/__init__.py`. Set both to the release version before building. The Git tag is independent of the Python package version. Use a fresh artifact directory for each build to avoid uploading files from an older release.
+Set the new package version in `pyproject.toml` and `toolcondense/__init__.py` before building. If the release is also advertised through the MCP manifest, update its server and package versions in `server.json`. The Git tag is independent of the Python package version.
 
 ## Build and check
 
@@ -13,7 +13,7 @@ Use a clean checkout of the revision you want to release.
 ```bash
 python -m pip install --upgrade build twine
 python -m build --outdir release-dist
-python -m twine check release-dist/*
+python -m twine check --strict release-dist/*
 ```
 
 ## Test the upload
@@ -32,12 +32,10 @@ toolcondense version
 toolcondense demo
 ```
 
-## Publish to PyPI
+## Publish from GitHub Actions
 
-Use your separate PyPI token for the public upload.
+The [Publish to PyPI workflow](https://github.com/Akgithub2028/toolcondense/actions/workflows/publish.yml) builds and tests the distributions. Run it from `main` with **Upload the checked distributions to PyPI** enabled to publish through the configured `pypi` environment. Leave the setting off for a build-only run. [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/)
 
-```bash
-python -m twine upload release-dist/*
-```
+## Verify the public release
 
-After upload succeeds, users can install the Python library and CLI with `python -m pip install toolcondense`. For future releases from GitHub Actions, configure [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/) so the release job can authenticate without a stored API token. [Python Packaging User Guide](https://packaging.python.org/en/latest/tutorials/packaging-projects/)
+Confirm that the wheel and source distribution appear on [PyPI](https://pypi.org/project/toolcondense/), then install the version you published in a fresh virtual environment and run `toolcondense version` and `toolcondense demo`.

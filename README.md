@@ -4,18 +4,20 @@
 
 **Compress large tool responses before they enter an LLM agent’s context.** ToolCondense is a Python package and command-line tool for shortening JSON, HTML, tables, logs, and plain text. It uses the agent’s query to select relevant details and can keep the full response available by reference.
 
-**Python 3.9+** · **No required runtime dependencies** · **[MIT license](LICENSE)** · **[Source on GitHub](https://github.com/Akgithub2028/toolcondense)**
+**[PyPI package](https://pypi.org/project/toolcondense/)** · **Python 3.9+** · **No required runtime dependencies** · **[MIT license](LICENSE)** · **[Source on GitHub](https://github.com/Akgithub2028/toolcondense)**
 
 [Quickstart](#quickstart) · [Project scope](#project-scope) · [Documentation site](https://akgithub2028.github.io/toolcondense/) · [Benchmarks](benchmarks/README.md) · [Deployment](k8s/README.md)
 
 ## Quickstart
 
-From a checkout, install the package and run the built-in demo.
+Install ToolCondense from PyPI and run the built-in demo.
 
 ```bash
-python -m pip install .
+python -m pip install toolcondense
 toolcondense demo
 ```
+
+The distribution includes both the `toolcondense` Python library and CLI. Install `toolcondense[mcp]` for the MCP server and gateway, or see the [installation guide](https://akgithub2028.github.io/toolcondense/getting-started/) for other extras and source installation.
 
 The demo runs locally with synthetic inputs. To try it on your own output, pass a file or pipe text to the CLI.
 

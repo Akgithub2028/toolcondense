@@ -37,7 +37,7 @@ For function-calling agents, register `compressor.expand_tool_spec(style="openai
 
 ### Optional scoring and streaming
 
-- `EmbeddingScorer` makes relevance semantic. Supply an `embed(texts)` callable or use the local model support from `.[embeddings]`.
+- `EmbeddingScorer` makes relevance semantic. Supply an `embed(texts)` callable or use the local model support from `toolcondense[embeddings]`.
 - `LLMDistiller` accepts a `complete(prompt)` callable that returns text for applications that want model-generated summaries. The default `ToolCompressor` uses extractive strategies.
 - `compress_stream` incrementally selects from an iterable of text or bytes and returns a final extract. It uses bounded selection buffers and favors lines that share query terms. [See the large-log example.](https://github.com/Akgithub2028/toolcondense/blob/main/examples/07_streaming.py)
 

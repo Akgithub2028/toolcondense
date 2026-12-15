@@ -46,6 +46,7 @@ toolcondense = "toolcondense.cli:main"
 Homepage = "https://github.com/Akgithub2028/toolcondense"
 Repository = "https://github.com/Akgithub2028/toolcondense"
 Documentation = "https://akgithub2028.github.io/toolcondense/"
+PyPI = "https://pypi.org/project/toolcondense/"
 Issues = "https://github.com/Akgithub2028/toolcondense/issues"
 
 [tool.setuptools.packages.find]
