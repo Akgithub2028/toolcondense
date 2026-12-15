@@ -47,38 +47,40 @@ dataset_info:
 
 # Tool-Output Faithfulness Benchmark (TOFB)
 
-**TOFB** measures whether an LLM agent can still recover a needed fact after a
-large, realistic **tool output** (HTML page, JSON API response, server logs, CSV
-export, long prose) is compressed before re-entering the model's context. It is
-the evaluation dataset behind [**toolcondense**](https://github.com/Akgithub2028/toolcondense),
-a drop-in library for compressing agent tool outputs.
+TOFB is a **62-case synthetic dataset** for evaluating compression of LLM tool outputs. Each case contains a tool response, a question, and the facts a successful answer must recover. Run the same questions on full and compressed outputs to measure whether a shorter response still gives the model what it needs.
 
-Each case plants one distinctive fact (a "needle") inside a bloated,
-type-appropriate tool output and pairs it with a question. A method passes a
-case if the model recovers the gold fact from the (possibly compressed) output
-it was given. Filler is generated deterministically (seeded), so the dataset is
-fully reproducible from source.
+[ToolCondense repository](https://github.com/Akgithub2028/toolcondense) · [Benchmark guide](https://github.com/Akgithub2028/toolcondense/tree/main/benchmarks) · [Dataset on Hugging Face](https://huggingface.co/datasets/latencyslayer/tool-output-faithfulness)
 
-## Why this dataset
+## Load the dataset
 
-Tool outputs are the largest and most-ignored token sink in agent loops. The
-usual "fix" — blind truncation — silently drops the fact the agent needs. TOFB
-isolates that failure mode: it rewards methods that **keep the answer** while
-cutting tokens, and penalizes those that keep bytes but lose meaning. Because
-every case has a single checkable gold string (plus optional multi-fact and
-distractor variants), scoring is unambiguous and works with both an offline
-lexical judge and a real-LLM judge.
+With the Hugging Face `datasets` package installed, load the `test` split.
 
-## Composition (62 cases)
+```python
+from datasets import load_dataset
 
-| Category | Count | What it tests |
-|---|---:|---|
-| `single` | 50 | One fact buried in bloat; question overlaps the needle. |
-| `multi` | 6 | Two facts placed far apart — both must be recovered (`all_of`). |
-| `distractor` | 6 | A similar-but-wrong value sits far from the right one; the answer must appear and the trap (`must_not`) must not. |
+cases = load_dataset("latencyslayer/tool-output-faithfulness", split="test")
+case = cases[0]
+print(case["question"])
+print(case["gold"])
+```
 
-Content types: text (18), json (14), html (10), logs (10), tabular (10).
-Mean tool-output size ≈ 6.6k tokens/case (≈411k tokens total).
+From a ToolCondense checkout, the same exported records are available as `hf_dataset/data/tofb.jsonl`. Use `load_dataset("json", data_files={"test": "hf_dataset/data/tofb.jsonl"}, split="test")` to work from the local file.
+
+## Dataset composition
+
+| Category | Cases | What an answer must do |
+| :-- | --: | :-- |
+| `single` | 50 | Recover the target fact. |
+| `multi` | 6 | Recover the target and all additional required facts. |
+| `distractor` | 6 | Recover the target without returning a competing value. |
+
+The split includes 18 plain-text, 14 JSON, 10 HTML, 10 log, and 10 tabular cases. The shipped records contain about 411,000 input tokens in total.
+
+## Score a run
+
+Give the model the same question with each version of the tool output. The [reference scorer](https://github.com/Akgithub2028/toolcondense/blob/main/eval/judge.py) normalizes case and punctuation, then checks for the gold phrase or sufficient overlap with its content words. It requires each `all_of` fact and rejects answers that match a `must_not` value.
+
+The [evaluation harness](https://github.com/Akgithub2028/toolcondense/tree/main/eval) includes an offline retrieval model and adapters for model-backed runs. This export is the 62-case dataset. Some runs in the repository use a larger suite, so check the case count before comparing results.
 
 ## Schema
 
@@ -94,34 +96,11 @@ Mean tool-output size ≈ 6.6k tokens/case (≈411k tokens total).
 | `tool_output` | string | The full, bloated tool output shown to the model. |
 | `tool_output_tokens` | int | Token count of `tool_output` (cl100k). |
 
-## Usage
+## Regenerate the export
 
-```python
-from datasets import load_dataset
+From the ToolCondense repository root, run `python hf_dataset/export.py`. The generator produces synthetic tool responses from a fixed seed. Install the `tokens` extra to use `cl100k_base` counts when regenerating the token-count field.
 
-ds = load_dataset("latencyslayer/tool-output-faithfulness", split="test")
-ex = ds[0]
-print(ex["question"], "->", ex["gold"])
-print("output tokens:", ex["tool_output_tokens"])
-```
-
-Scoring a case (single-fact): the model's answer passes if it contains `gold`
-(case-insensitive, whitespace-normalized). For `multi`, every string in `gold` +
-`all_of` must appear. For `distractor`, `gold` must appear and no string in
-`must_not` may appear. The reference implementation of the judge, the offline
-BM25 control model, and real-LLM adapters live in the
-[toolcondense `eval/`](https://github.com/Akgithub2028/toolcondense/tree/main/eval) package.
-
-## Reproducing / extending
-
-The dataset is generated from source (no scraping, no PII):
-
-```bash
-git clone https://github.com/Akgithub2028/toolcondense && cd toolcondense
-python hf_dataset/export.py   # regenerates data/tofb.jsonl deterministically
-```
-
-## Citation
+## Dataset citation
 
 ```bibtex
 @misc{akgithub20282026tofb,
@@ -135,5 +114,4 @@ python hf_dataset/export.py   # regenerates data/tofb.jsonl deterministically
 
 ## License
 
-MIT. The tool outputs are synthetic and deterministically generated; the dataset
-contains no personal or copyrighted source material.
+MIT. The tool responses are generated synthetic examples.

@@ -1,0 +1,63 @@
+site_name: ToolCondense
+site_description: Documentation for the Python library and CLI that compress LLM agent tool outputs.
+site_url: https://akgithub2028.github.io/toolcondense/
+repo_url: https://github.com/Akgithub2028/toolcondense
+repo_name: Akgithub2028/toolcondense
+strict: true
+
+theme:
+  name: material
+  language: en
+  font: false
+  icon:
+    logo: material/layers-triple-outline
+    repo: fontawesome/brands/github
+  palette:
+    scheme: default
+    primary: custom
+    accent: blue
+  features:
+    - navigation.tabs
+    - navigation.sections
+    - navigation.top
+    - navigation.footer
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+
+plugins:
+  - search
+
+extra_css:
+  - stylesheets/toolcondense.css
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+
+nav:
+  - Overview: index.md
+  - Get started: getting-started.md
+  - Guides:
+      - Python library: usage.md
+      - Command line: cli.md
+      - Framework adapters: integrations/frameworks.md
+      - MCP: integrations/mcp.md
+  - Deployment:
+      - HTTP proxy: deploy/proxy.md
+      - Kubernetes: deploy/kubernetes.md
+      - Documentation site: deploy/pages.md
+      - Publish to PyPI: deploy/publish.md
+  - Evaluation:
+      - Benchmarks: benchmarks.md
+      - Dataset and leaderboard: dataset.md

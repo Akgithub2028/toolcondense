@@ -1,494 +1,83 @@
-# toolcondense
-
+# ToolCondense
 
 <!-- mcp-name: io.github.Akgithub2028/toolcondense -->
 
-**Drop-in compression for LLM agent tool outputs.** Shrink bloated tool results
-— fetched web pages, paginated JSON, log dumps, CSV exports, long documents —
-*before* they re-enter your agent's context window. Keep the facts the model
-needs, drop the boilerplate, and keep the full output one `expand()` away.
+**Compress large tool responses before they enter an LLM agent’s context.** ToolCondense is a Python package and command-line tool for shortening JSON, HTML, tables, logs, and plain text. It uses the agent’s query to select relevant details and can keep the full response available by reference.
 
-```python
-from toolcondense import compressed_tool
+**Python 3.9+** · **No required runtime dependencies** · **[MIT license](LICENSE)** · **[Source on GitHub](https://github.com/Akgithub2028/toolcondense)**
 
-@compressed_tool(max_tokens=400)
-def web_fetch(url: str) -> str:
-    ...                      # returns a 3,000-token HTML page
-# your agent now receives a compact, on-topic extract instead
-```
+[Quickstart](#quickstart) · [Project scope](#project-scope) · [Documentation site](https://akgithub2028.github.io/toolcondense/) · [Benchmarks](benchmarks/README.md) · [Deployment](k8s/README.md)
 
-- **Zero dependencies** in the core. Pure-stdlib, deterministic, reproducible.
-- **Provider-agnostic.** Works with OpenAI, Anthropic, local models, LangChain,
-  LlamaIndex, OpenAI-Agents, MCP, raw function-calling — anything. It compresses
-  *strings*, not APIs.
-- **Lossless by reference.** Compression is extractive, and the full output stays
-  retrievable via a short `ref` — so it's compression *plus retrieval*, not
-  blind truncation.
-- **Content-aware.** Separate compressors for HTML, JSON, tabular data, logs,
-  and free text. Optionally **query-aware** (BM25) to keep what the agent is
-  actually looking for.
-- **Faithfulness-tested.** A built-in harness measures whether the model still
-  answers correctly on compressed output (with Wilson 95% CIs) — not just how
-  many tokens you saved.
-- **Deploy as a proxy.** An OpenAI-compatible compression proxy trims
-  `role:"tool"` messages in flight, so any app/language adopts it with zero code
-  changes — just a `base_url`.
+## Quickstart
 
----
-
-## Why
-
-In a real agent loop, the prompt isn't what blows up your context — **tool
-outputs are.** A single `web_fetch` returns thousands of tokens of nav bars and
-footers; a REST call returns a 300-item paginated array; a log tool dumps
-10,000 lines of `INFO heartbeat`. And because the agent's transcript is replayed
-on **every** turn, you pay for that bloat again and again — slower responses,
-higher bills, and a model that loses the thread.
-
-Routers, caches, and prompt compressors don't touch this. `toolcondense` targets the
-tool output directly, at the exact point it enters context.
-
-## Benchmark
-
-Realistic tool outputs compressed to a **400-token** budget, exact `tiktoken`
-(`cl100k_base`) counts. Each output contains one planted fact ("needle") that the
-agent needs; `toolcondense` is given the task as its relevance query.
-Reproduce with [`benchmark.py`](benchmark.py).
-
-| Tool output           |  before |  after |  saved | needle kept |
-|-----------------------|--------:|-------:|-------:|:-----------:|
-| Web page (HTML)       |   2,816 |     13 |  99.5% |     yes     |
-| REST response (JSON)  |  15,119 |    325 |  97.9% |     yes     |
-| Server logs           |   7,606 |    390 |  94.9% |     yes     |
-| CSV export            |   7,895 |    373 |  95.3% |     yes     |
-| Long document (text)  |   6,139 |     10 |  99.8% |     yes     |
-| **Total**             | **39,575** | **1,111** | **97.2%** | **5/5** |
-
-**39,575 → 1,111 tokens — a 35.6× smaller context, with the relevant fact kept
-in every case.** (HTML/text collapse to the matching passage when the query
-pinpoints it; structured types keep a representative, schema-preserving sample.)
-
-## Does compression lose information? (it can *help*)
-
-Throwing away 99% of the tokens is only safe if the model still answers
-correctly. We measure that directly: for **62 curated `(tool output, question,
-gold answer)` cases** across all five content types — including **multi-fact**
-cases (the answer needs several facts from different parts of the output) and
-**distractor** cases (a deprecated value sits next to the current one) — a model
-is asked the question twice: once on the **full** output, once on the
-**toolcondense-compressed** output. Accuracy is reported with **Wilson 95%
-confidence intervals**. Reproduce with [`run_faithfulness.py`](run_faithfulness.py)
-— it runs **offline by default (no API key)** and has adapters for
-Claude / OpenAI / Groq / Ollama.
-
-On small local models, compression doesn't just preserve accuracy — it
-**improves** it, because the model is no longer distracted by thousands of tokens
-of noise. The effect reproduces across two independent model families:
-
-| model | full | @128 (−98.6%) | @256 (−97.3%) | @400 (−96.5%) |
-|---|---:|---:|---:|---:|
-| `mistral:7b`  | 13% [7–23%]  | **84% [73–91%]** | 81% [69–89%] | 82% [71–90%] |
-| `llama3.1:8b` | 23% [14–34%] | **73% [60–82%]** | 66% [54–77%] | 66% [54–77%] |
-
-The compressed intervals don't overlap the full-context intervals — at n=62 this
-is a **significant** improvement for both models, not noise. Full provenance,
-per-case answers, and the cross-model table are saved as citable artifacts under
-[`benchmarks/runs/`](benchmarks/runs/) and [`benchmarks/COMPARISON.md`](benchmarks/COMPARISON.md).
-
-*Stated plainly:* these are small 7–8B models. A frontier long-context model
-handles the full context far better, so its baseline is higher and the accuracy
-*uplift* shrinks — but the token/cost savings remain. The uplift is largest for
-smaller/cheaper models and longer contexts. The harness is wired so a frontier
-run (`--model claude`) drops a new row into the same table when an API key is
-available; n=62 is a pilot, which is why the CIs are reported.
-
-### How does it compare to truncation and RAG?
-
-Preserving accuracy vs *full context* only matters if it beats the obvious
-alternatives. [`run_baselines.py`](run_baselines.py) scores toolcondense against
-**naive truncation**, **query-aware RAG top-k**, **RAG-embed**, and
-**LLMLingua-2** on the same cases and budgets, with a paired **McNemar**
-significance test. Retention (accuracy ÷ full-context accuracy), offline judge:
-
-| budget | truncate-head | truncate-tail | rag-topk | **toolcondense** |
-|---:|---:|---:|---:|---:|
-| 128 | 1.8% | 1.8% | 100% | **100%** |
-| 256 | 3.6% | 3.6% | 100% | **100%** |
-| 800 | 12.5% | 14.3% | 100% | **100%** |
-
-Query-aware compression retains **100%** of accuracy while cutting 94–99% of
-tokens; blind truncation drops the needed fact and collapses (p < 0.001 at every
-budget). The offline judge is itself lexical, so RAG top-k ties toolcondense here —
-toolcondense's content-type structure advantage surfaces with a real-LLM judge on
-structured output. Details, caveats, and the full grid:
-[`benchmarks/BASELINES.md`](benchmarks/BASELINES.md).
-
-### End-to-end: does it preserve *task success*? (tau-bench, multi-step)
-
-Single-turn faithfulness isn't the whole story — in a real agent loop a
-compressor can drop a field the agent only needs three turns later.
-[`run_taubench.py`](run_taubench.py) measures that directly: it wraps
-[tau-bench](https://github.com/sierra-research/tau-bench)'s own environment so
-**every tool observation is compressed before it re-enters the agent's context**,
-while tau-bench's reward function, LLM user simulator, and agent stay untouched.
-A compressor that shreds an output the agent needs later shows up as *lower task
-success* — the outcome metric, not a proxy.
-
-The harness reports task success with **Wilson 95% CIs** over all (task, trial)
-observations and a paired **McNemar** test vs toolcondense, sweeps multiple token
-budgets to trace the accuracy-vs-budget curve, and emits a **reproducibility
-manifest** (pinned tau-bench commit, resolved model snapshot, seeds) alongside
-raw per-task JSON so every number is re-derivable offline without re-spending on
-the API. It runs against any litellm-supported model for both the agent and the
-user simulator.
-
-**Status: harness implemented and under pilot** on tau-bench `retail` with
-gpt-4o-mini; results land in [`benchmarks/TAUBENCH.md`](benchmarks/TAUBENCH.md).
-One design note surfaced by the pilot: retail's native tool outputs are modest
-(~130–650 tokens), so runs use a tight budget (≈128 tokens) where compression
-actually engages rather than passing through.
-
-## Install
+From a checkout, install the package and run the built-in demo.
 
 ```bash
-pip install toolcondense          # zero-dependency core (heuristic token counts)
-pip install toolcondense[tokens]  # add tiktoken for exact token counts
+python -m pip install .
+toolcondense demo
 ```
 
-Extras: `toolcondense[langchain]`, `toolcondense[redis]`, `toolcondense[s3]`.
-
-## CLI
+The demo runs locally with synthetic inputs. To try it on your own output, pass a file or pipe text to the CLI.
 
 ```bash
-toolcondense demo                                   # 10-second self-contained savings tour
-cat big.json | toolcondense compress -q "refund status" --stats   # pipe in, compressed out
-toolcondense compress page.html -q "rate limits" -m 400
-toolcondense proxy --upstream https://api.openai.com/v1           # run the proxy
+toolcondense compress orders.json --query "Which orders were refunded?" --max-tokens 400 --stats
 ```
 
-## Usage (library)
-
-### 1. Decorate a tool
-
-```python
-from toolcondense import compressed_tool
-
-@compressed_tool(max_tokens=400)
-def read_file(path: str) -> str:
-    return open(path).read()
-```
-
-### 2. Make it query-aware
-
-Pull the relevance query from the call arguments…
-
-```python
-@compressed_tool(max_tokens=400, query_from=lambda query, **_: query)
-def web_search(query: str) -> str:
-    ...
-```
-
-…or set the agent's current goal ambiently, so every tool call this turn keeps
-what's relevant to it:
-
-```python
-from toolcondense import query_scope
-
-with query_scope("find the customer's refund status"):
-    result = run_agent_step()   # all @compressed_tool calls inside use this query
-```
-
-### 3. Imperative API + expand-on-demand
+In Python, use `ToolCompressor` at the point where your application sends a tool response back to the model.
 
 ```python
 from toolcondense import ToolCompressor
 
-tc = ToolCompressor(max_tokens=400)
-res = tc.compress(huge_json_response, query="refund status for customer C-1007")
+raw_output = "INFO heartbeat\n" * 200 + "ERROR Disk full on /data\n"
+compressor = ToolCompressor(max_tokens=128)
+result = compressor.compress(raw_output, query="disk full")
 
-res.text             # compact text to feed back to the model
-res.saved_tokens     # e.g. 14794
-res.saved_ratio      # e.g. 0.979
-res.ref              # e.g. "a1b2c3d4"
-
-full = tc.expand(res.ref)                    # get the original back
-slice_ = tc.expand(res.ref, start=0, length=2000)
+print(result.text)
+if result.ref:
+    original = compressor.expand(result.ref)
+    assert original == raw_output
 ```
 
-By default the compressed output ends with a small footer the model can act on:
+> [!NOTE]
+> Your agent receives a shorter extract, which can omit details. If your application needs to retrieve the full response later, keep the expansion store available and expose retrieval to the agent when appropriate.
 
-```
-…compressed extract…
+## Project scope
 
-[toolcondense: compressed 15119->325 tokens (saved 14794); full output ref=a1b2c3d4]
-```
+ToolCondense sits between a tool and the agent that reads its output. Your application continues to run the tools, choose the model, and manage the conversation. The core package provides format detection, content-aware extraction, relevance scoring, and optional retrieval of the original response.
 
-Expose an `expand(ref)` tool to your agent and it can pull the full output back
-whenever the extract isn't enough — turning aggressive compression into a safe
-default. toolcondense hands you both the tool schema and the handler:
+```mermaid
+flowchart LR
+    raw["Raw tool response"] --> compress["ToolCondense"]
+    compress -->|Short extract| agent["Agent context"]
+    compress -.->|Store original when enabled| store["Full response store"]
+    store -.->|Retrieve by reference| agent
 
-```python
-tools = my_tools + [tc.expand_tool_spec(style="openai")]   # or style="anthropic"
-
-# when the model calls expand_tool_output(ref=..., start=..., length=...):
-result_text = tc.handle_expand(ref, start=start, length=length)   # paged, safe
-```
-
-See [`examples/04_expand_tool.py`](examples/04_expand_tool.py) for a full wiring.
-Extractive compressors also keep **neighbor context** (a line/sentence around each
-match) so the model gets context, not just the bare matching line.
-
-### 4. Optional: LLM distillation (any provider)
-
-The deterministic compressors need no LLM. When you want summarization instead
-of extraction, plug in *any* model with a one-line completion function — use a
-small/cheap one; distilling 15k → 300 tokens once saves your expensive model
-from re-reading the blob every turn.
-
-```python
-from toolcondense import LLMDistiller
-
-def complete(prompt: str) -> str:
-    # wrap OpenAI / Anthropic / local — your choice
-    return my_client.responses(prompt)
-
-distiller = LLMDistiller(complete, max_tokens=300)
-summary = distiller.compress(huge_output, query="refund status")
+    classDef input fill:#e2e8f0,stroke:#475569,color:#0f172a
+    classDef process fill:#dbeafe,stroke:#1d4ed8,color:#172554
+    classDef result fill:#d1fae5,stroke:#047857,color:#064e3b
+    classDef storage fill:#ede9fe,stroke:#6d28d9,color:#3b0764
+    class raw input
+    class compress process
+    class agent result
+    class store storage
 ```
 
-### 5. Drop into LangChain — one line per tool
+| Where to use it | Entry point |
+| :-- | :-- |
+| Inside a Python agent | [`ToolCompressor`, decorators, and framework adapters](docs/usage.md) |
+| In a shell or script | [`toolcondense compress`](docs/cli.md) |
+| With Model Context Protocol (MCP) clients | [`toolcondense serve` or the `mcp` gateway](docs/integrations/mcp.md) |
+| In front of a model API | [`toolcondense proxy` for OpenAI Chat Completions or Anthropic Messages](docs/deploy/proxy.md) |
 
-Already have LangChain tools? Wrap any of them and you get back a tool with the
-**same name, description, and argument schema**, so the agent calls it unchanged —
-but its (string) output is compressed before it lands in the scratchpad. The
-relevance query comes from the tool's own arguments.
+The [documentation site](https://akgithub2028.github.io/toolcondense/) covers optional extras, framework adapters, streaming input, shared storage, deployment, and publishing.
 
-```bash
-pip install toolcondense[langchain]
-```
+## Benchmark snapshot
 
-```python
-from toolcondense.integrations import compress_langchain_tool, compress_langchain_tools
+In the five synthetic examples from [`benchmark.py`](benchmark.py), the combined output dropped from **37,236 to 984 estimated tokens** with a 400-token target per output. The [benchmark guide](benchmarks/README.md) explains the counting method and links to separate measurements of answer accuracy, structural fidelity, and multi-step task success.
 
-fetch = compress_langchain_tool(my_tool, max_tokens=400,
-                                query_from=lambda query, **_: query)
+## Further reading
 
-# or wrap the whole toolset at once (sharing one compressor + expand store):
-tools = compress_langchain_tools(my_tools, max_tokens=400)
-```
-
-See [`examples/03_langchain_tool.py`](examples/03_langchain_tool.py).
-
-### 6. Or LlamaIndex — same one-liner
-
-```bash
-pip install toolcondense[llamaindex]
-```
-
-```python
-from toolcondense.integrations import compress_llamaindex_tool, compress_llamaindex_tools
-
-fetch = compress_llamaindex_tool(my_tool, max_tokens=400,
-                                 query_from=lambda topic: topic)
-tools = compress_llamaindex_tools(my_tools, max_tokens=400)
-```
-
-A LlamaIndex tool returns a `ToolOutput`; only its `content` (what the LLM reads)
-is compressed — the structured `raw_output` is preserved. See
-[`examples/05_llamaindex_tool.py`](examples/05_llamaindex_tool.py).
-
-### 7. Or the OpenAI Agents SDK — same one-liner
-
-```bash
-pip install toolcondense[openai-agents]
-```
-
-```python
-from toolcondense.integrations import compress_openai_agents_tool, compress_openai_agents_tools
-
-fetch = compress_openai_agents_tool(my_tool, max_tokens=400,
-                                    query_from=lambda url: url)
-tools = compress_openai_agents_tools(my_tools, max_tokens=400)
-```
-
-Only the tool's `on_invoke_tool` is wrapped — name, JSON schema, and guardrails
-are preserved. See [`examples/06_openai_agents_tool.py`](examples/06_openai_agents_tool.py).
-
-### 8. Or at the MCP boundary — a compressing gateway
-
-[MCP](https://modelcontextprotocol.io) tool results (`tools/call`) are exactly
-the bloated outputs toolcondense targets. Run a gateway in front of any MCP server and
-point your MCP client (Claude Desktop, an IDE, an agent) at it — every result is
-compressed in flight, no code change:
-
-```bash
-pip install toolcondense[mcp]
-toolcondense mcp -- npx -y @modelcontextprotocol/server-filesystem /path
-```
-
-Or wrap the result-handling in your own server:
-
-```python
-from toolcondense.integrations import compressing_call_tool, compress_tool_result
-
-# wrap an upstream call_tool coroutine...
-call = compressing_call_tool(session.call_tool, max_tokens=400)
-# ...or compress a single CallToolResult (errors / non-text pass through)
-result = compress_tool_result(result, compressor=tc, query=query)
-```
-
-See [`examples/08_mcp_gateway.py`](examples/08_mcp_gateway.py).
-
-### 8b. Or expose toolcondense itself as an MCP server
-
-Want compression as a *tool* your agent can call directly — no upstream server to
-front? Run toolcondense as a standalone MCP server. It exposes two tools over stdio:
-`compress(text, query=None, max_tokens=None)` and `expand_tool_output(ref)`.
-
-```bash
-pip install toolcondense[mcp]
-toolcondense serve
-```
-
-It's published to the [MCP Registry](https://registry.modelcontextprotocol.io) as
-`io.github.Akgithub2028/toolcondense`, so an MCP-aware client can launch it with no clone:
-
-```bash
-uvx --from toolcondense[mcp] toolcondense serve
-```
-
-### 9. Or run it as a proxy — zero code changes
-
-Point your client at the toolcondense proxy; every tool result is compressed (using
-the latest user message as the relevance query) before being forwarded upstream.
-Both wire formats are understood, routed by request path — you only change
-`base_url`.
-
-```bash
-python run_proxy.py --upstream https://api.openai.com/v1     # OpenAI-compatible
-python run_proxy.py --upstream https://api.anthropic.com/v1  # Claude
-```
-
-```python
-from openai import OpenAI
-client = OpenAI(base_url="http://127.0.0.1:8800/v1", api_key="<upstream key>")
-
-from anthropic import Anthropic
-client = Anthropic(base_url="http://127.0.0.1:8800")
-```
-
-`/v1/chat/completions` compresses OpenAI `role:"tool"` messages; `/v1/messages`
-compresses Anthropic `tool_result` blocks. The proxy is stdlib-only and **fails
-open**: if anything goes wrong it forwards the original request untouched, so it
-never breaks a production call.
-
-**Online, it also keeps you under provider rate limits.** Against a live hosted
-model (Groq free tier, 6,000-tokens-per-request cap), **55% of raw tool-output
-calls (34/62) are rejected (HTTP 413) but 100% of toolcondense-compressed calls fit** — a 14,415-token
-result is compressed to 26 tokens in flight and the call succeeds. See
-[`benchmarks/ONLINE_GROQ.md`](benchmarks/ONLINE_GROQ.md).
-
-### 10. Scale out — shared expand-store + metrics
-
-The default expand-store is in-process, fine for one worker. To run multiple
-workers/replicas behind a load balancer, the store must be **shared** — otherwise
-a `ref` minted by one worker can't be expanded by another. Swap in a backend
-(all are content-addressed, so writes dedup automatically):
-
-```python
-from toolcondense import ToolCompressor, FileStore, RedisStore, S3Store
-
-tc = ToolCompressor(store=FileStore("/mnt/shared/toolcondense"))         # zero-dep, shared volume
-tc = ToolCompressor(store=RedisStore(url="redis://cache:6379/0",     # pip install toolcondense[redis]
-                                     ttl_seconds=86_400))
-tc = ToolCompressor(store=S3Store(bucket="my-bucket"))               # pip install toolcondense[s3]
-```
-
-The proxy exposes **Prometheus metrics** at `GET /metrics` (tokens in/out/saved,
-messages compressed, fail-open count, upstream errors, latency) — scrape it to
-quantify savings fleet-wide:
-
-```
-toolcondense_tokens_saved_total 14389
-toolcondense_messages_compressed_total 1
-toolcondense_fail_open_total 0
-```
-
-## How it works
-
-1. **Pass-through** if the output already fits the budget (zero overhead).
-2. **Detect** the content type (JSON / HTML / tabular / logs / text).
-3. **Compress** with a type-specific strategy:
-   - **JSON** — preserve structure; sample arrays (keeping the key schema), note
-     `(+N more items)`, truncate long strings; tighten until it fits.
-   - **HTML** — extract readable text (drop `script`/`style`/`nav`/`footer`),
-     then fit the budget.
-   - **Tabular** — keep the header + a sample of rows + `(+N more rows)`.
-   - **Logs** — collapse repeated lines (`x42`), always keep errors/warnings,
-     fill with head/tail context.
-   - **Text** — query-aware extractive selection (BM25 or embeddings), `[…]` elisions.
-4. **Stash** the full output under a content-addressed `ref` for `expand()`.
-
-With a query, every compressor keeps the most *relevant* parts; without one, it
-falls back to structure-preserving head/tail selection.
-
-### Semantic relevance (optional)
-
-Scoring defaults to lexical **BM25** (zero-dependency). For semantic matching —
-so a query for `"car"` keeps a chunk about `"automobiles"` — pass an
-`EmbeddingScorer`. It's provider-agnostic: give it any `embed(texts) -> vectors`
-callable (OpenAI, Cohere, local), or let it load `sentence-transformers`
-(`pip install toolcondense[embeddings]`). The scorer threads through **every** content
-type:
-
-```python
-from toolcondense import ToolCompressor, EmbeddingScorer
-
-tc = ToolCompressor(max_tokens=400,
-                    scorer=EmbeddingScorer(embed=my_client.embed))
-```
-
-### Streaming (bounded memory)
-
-Some outputs are too big to hold in memory — a multi-GB log, a subprocess's
-stdout, an HTTP stream. `compress_stream` consumes an iterable incrementally with
-**constant memory** (bounded head/tail/top-K/important-line buffers), then fits
-the survivors to the budget:
-
-```python
-from toolcondense import compress_stream
-
-text = compress_stream(open("huge.log"), max_tokens=400, query="disk error")
-```
-
-## How it's different
-
-| Tool class           | What it optimizes            | toolcondense |
-|----------------------|------------------------------|----------|
-| Routers (RouteLLM…)  | *which model* gets the call  | orthogonal |
-| Semantic caches      | repeated *identical* calls   | orthogonal |
-| Prompt compressors (LLMLingua) | the *prompt/instructions* | different target |
-| Memory frameworks (MemGPT…) | conversation history, as a framework you adopt | toolcondense is a drop-in on the *tool boundary* |
-
-toolcondense targets the **tool-output boundary** — the largest and most-ignored
-token sink in agentic apps — and works alongside all of the above.
-
-## Status
-
-v0.2 — deterministic zero-dependency core, 104-test suite, reproducible token +
-**faithfulness** benchmarks (with Wilson CIs, cross-model), a **proxy** speaking
-both **OpenAI and Anthropic** wire formats with Prometheus **/metrics**,
-**LangChain**, **LlamaIndex**, and **OpenAI-Agents** adapters, an **MCP**
-compressing gateway, pluggable **File/Redis/S3 expand-stores** for horizontal
-scale, optional **embedding-based relevance**, **streaming** compression for
-outputs too big to hold in memory, a `toolcondense` **CLI**, a **multi-step
-task-success harness** that compresses tool outputs inside tau-bench's own agent
-loop (in-loop, McNemar vs baselines, reproducibility manifest), and citable run
-artifacts under [`benchmarks/`](benchmarks/). Published on
-[PyPI](https://pypi.org/project/toolcondense/).
-
-Roadmap: frontier-model faithfulness runs, the scaled tau-bench task-success
-sweep (multi-budget, multi-trial) and its benchmark release, and native
-streaming passthrough in the proxy.
-
-Contributions and benchmark cases welcome. MIT licensed.
+- [Runnable examples](examples/) for Python tools, framework adapters, and MCP.
+- [TOFB dataset](hf_dataset/README.md) and [leaderboard submission guide](leaderboard/SUBMISSION.md).
+- [Kubernetes and Redis deployment](k8s/README.md) with a local load-test walkthrough.
+- [Changelog](CHANGELOG.md) for changes by package version.

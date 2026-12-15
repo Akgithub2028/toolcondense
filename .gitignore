@@ -45,3 +45,5 @@ benchmarks/taubench_raw*/
 benchmarks/taubench_*/
 benchmarks/*.log
 
+# Generated documentation
+/site/

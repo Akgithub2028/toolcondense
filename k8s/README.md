@@ -1,88 +1,69 @@
-# toolcondense scalability & load test (Kubernetes + shared Redis)
+# Deploy and load-test the ToolCondense proxy
 
-A horizontal-scale study of the toolcondense compression proxy: many stateless
-proxy replicas in front of a shared, content-addressed Redis expand store, with
-Prometheus/Grafana measuring **throughput, latency, and tokens/dollars saved**.
+[Project overview](../README.md) · [Proxy configuration](../docs/deploy/proxy.md) · [Benchmark guide](../benchmarks/README.md)
 
-## Why it scales this way
+This deployment runs the ToolCondense HTTP proxy in front of a mock model endpoint. The mock lets you measure compression throughput and request latency without calling a hosted model. Replicas can share a Redis expansion store, and Prometheus metrics show how many input tokens the proxy saves.
 
-Compression is **CPU-bound** — tokenization (tiktoken) plus per-content-type
-extraction — and Python's GIL limits a single process to ~one core. So a pod
-does not get faster with more threads; you add **replicas**. Because expand refs
-are **content hashes**, every replica can resolve any expansion from the shared
-Redis with no coordination, so the proxy scales out linearly. This is the whole
-architectural argument, and the load test demonstrates it.
+| Component | Role |
+| :-- | :-- |
+| [Proxy entry point](serve.py) | Configures the upstream, token budget, optional Redis store, and metrics. |
+| [Mock upstream](mock_upstream.py) | Returns canned OpenAI- or Anthropic-shaped responses. |
+| [Load generator](loadtest/loadgen.py) | Reports successful requests per second, p50/p99 latency, and token savings. |
+| [Kubernetes manifests](manifests/) | Deploy the namespace, Redis, mock upstream, proxy Service, and autoscaler. |
+| [Grafana dashboard](grafana-dashboard.json) | Visualizes the token counters from Prometheus. |
 
-## Components
+## Try it locally
 
-| File | Role |
-|---|---|
-| `serve.py` | Proxy entrypoint; builds a `RedisStore` + `Metrics` from env. |
-| `mock_upstream.py` | Canned LLM upstream so the test isolates the proxy (no spend). |
-| `Dockerfile` | Builds one image; proxy and mock share it (different commands). |
-| `manifests/` | namespace, redis, mock-upstream, proxy Deployment+Service+HPA. |
-| `loadtest/loadgen.py` | Stdlib load generator; reports RPS, p50/p99, tokens & $ saved via `/metrics`. |
-| `loadtest/k6.js` | k6 script for standardized RPS/latency. |
-| `grafana-dashboard.json` | "tokens & dollars saved" dashboard. |
+From the repository root, run each command in a separate terminal.
 
-## Run on a cluster
+**Terminal 1 · Mock model endpoint**
 
 ```bash
-# 1. Build + push the image (or `kind load docker-image`).
-docker build -t toolcondense-proxy:0.2.1 k8s/
+PORT=9000 python k8s/mock_upstream.py
+```
 
-# 2. Deploy.
+**Terminal 2 · Compression proxy**
+
+```bash
+PYTHONPATH=. TOOLCONDENSE_HOST=127.0.0.1 \
+  TOOLCONDENSE_UPSTREAM=http://127.0.0.1:9000 python k8s/serve.py
+```
+
+**Terminal 3 · Load test**
+
+```bash
+python k8s/loadtest/loadgen.py --url http://127.0.0.1:8800 \
+  --requests 300 --concurrency 25
+```
+
+## Run on Kubernetes
+
+Build the image and make it available to the cluster before applying the manifests. The [Dockerfile](Dockerfile) installs a pinned distribution from PyPI, so the configured package version must be available to build it. The image name in both workload manifests is `toolcondense-proxy:0.2.1`. Make the image accessible to the cluster under the manifest name, or use the registry-qualified name in both workloads.
+
+```bash
+docker build -t toolcondense-proxy:0.2.1 k8s/
 kubectl apply -f k8s/manifests/namespace.yaml
 kubectl apply -f k8s/manifests/redis.yaml
 kubectl apply -f k8s/manifests/mock-upstream.yaml
 kubectl apply -f k8s/manifests/proxy-deploy.yaml
-
-# 3. Load test (port-forward the Service, then fire).
-kubectl -n toolcondense port-forward svc/toolcondense-proxy 8800:8800 &
-python k8s/loadtest/loadgen.py --url http://localhost:8800 \
-    --requests 5000 --concurrency 100 --price-per-mtok 3.0
-#   or:  k6 run -e URL=http://localhost:8800 -e VUS=100 k8s/loadtest/k6.js
-
-# 4. Scaling curve: repeat step 3 while scaling replicas and watch RPS climb.
-for r in 1 3 6 12; do
-  kubectl -n toolcondense scale deploy/toolcondense-proxy --replicas=$r
-  kubectl -n toolcondense rollout status deploy/toolcondense-proxy
-  python k8s/loadtest/loadgen.py --url http://localhost:8800 --requests 3000 --concurrency 100
-done
+kubectl -n toolcondense rollout status deployment/toolcondense-proxy
+kubectl -n toolcondense port-forward svc/toolcondense-proxy 8800:8800
 ```
 
-Import `grafana-dashboard.json` into Grafana (Prometheus datasource) for the
-tokens/$ saved view. The HPA scales pods on CPU (the throughput-limiting
-resource) from 3 to 20 replicas.
-
-## Run locally (no cluster)
-
-The whole path works on one machine — useful for a smoke test or a laptop demo:
+With port-forwarding active, run the load generator from a second terminal.
 
 ```bash
-export PYTHONPATH="$PWD"
-PORT=9000 python k8s/mock_upstream.py &                 # mock upstream
-TOOLCONDENSE_UPSTREAM=http://localhost:9000 python k8s/serve.py &   # proxy (no Redis needed)
-python k8s/loadtest/loadgen.py --url http://localhost:8800 --requests 300 --concurrency 25
+python k8s/loadtest/loadgen.py --url http://127.0.0.1:8800 \
+  --requests 5000 --concurrency 100 --price-per-mtok 3.0
 ```
 
-## Measured (local single pod, no Redis)
+You can also run [the k6 workload](loadtest/k6.js) with `k6 run -e URL=http://127.0.0.1:8800 -e VUS=100 k8s/loadtest/k6.js`.
 
-A single proxy process on one machine, mock upstream, 300 requests @ concurrency 25,
-each carrying a ~5.5k-token bloated JSON tool result:
+> [!TIP]
+> For a fixed-replica comparison, disable autoscaling for the experiment, wait for the requested replica count to become ready, and repeat the same workload at each size.
 
-| metric | value |
-|---|---|
-| tokens in → out | 5,500,800 → 60,000 |
-| **tokens saved** | **98.9%** |
-| throughput | ~6 req/s (one GIL-bound core) |
-| cost saved (@ $3 / 1M input tokens) | ~$16 on the run |
-| **projected @ 1M requests** | **~$54,000 saved** |
+## Read the measurements
 
-The ~6 req/s per core is the point, not a limitation: throughput is CPU-bound, so
-the cluster study scales it out with replicas behind the Service while the shared
-Redis keeps expansions globally resolvable. Numbers vary with payload size and
-`TOOLCONDENSE_MAX_TOKENS`; the harness reports whatever your workload actually shows.
+Scrape `/metrics` with Prometheus and import the dashboard into Grafana. Compare throughput and latency with the same payload, concurrency, and token budget. The optional cost estimate multiplies the saved input tokens by `--price-per-mtok`; it is a calculation from the supplied rate.
 
-> Note: the local numbers above are reproducible with the commands in this README.
-> Cluster-scale RPS curves require a Kubernetes cluster and are produced by step 4.
+A previous single-process run against the mock upstream reported **98.9% fewer tool-output tokens** and about **6 requests per second**. The cluster manifests let you measure how throughput changes with replica count.
